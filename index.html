@@ -53,7 +53,7 @@ footer{color:var(--mut);text-align:center;padding:20px;font-size:13px}
 <main id="app"></main>
 <footer>אסכולה · מתעדכן אוטומטית אחרי כל עיבוד שיעור</footer>
 <script>
-let DATA = null, PRACTICE = null, courses = {}, lessons = [];
+let DATA = null, PRACTICE = null, UNITS = [], courses = {}, lessons = [];
 const app = document.getElementById('app');
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
 function courseLessons(code){return lessons.filter(l=>l.course===code).sort((a,b)=>a.num-b.num || (a.status<b.status?-1:1))}
@@ -66,20 +66,9 @@ function home(){
     const c=courses[code], ls=courseLessons(code), dn=ls.filter(l=>l.status.includes('מעובד')).length;
     h+='<div class="card" onclick="location.hash=\'#/course/'+code+'\'"><h3>'+esc(c.name)+' <span class="badge">'+code+'</span></h3><div class="meta">'+(c.status?esc(c.status):(ls.length? ls.length+' שיעורים · '+dn+' מעובדים':'אין שיעורים עדיין'))+(c.lecturer?' · '+esc(c.lecturer):'')+'</div></div>';
   }
-  h+='<h2 style="margin-top:26px">חיפוש</h2><input type="search" id="q" placeholder="חפש בתוך שיעור…"><div class="chips" id="chips"></div><div id="results"></div>';
+  h+='<h2 style="margin-top:26px">חיפוש חכם</h2><div class="card" onclick="location.hash=\'#/search\'"><h3>חיפוש לפי משמעות, בכל היחידות</h3><div class="meta">כללים, חריגים, מבחנים, הבחנות, קייסים ומקורות — עם הפניה מדויקת למקור ומצב אימות. אפשר גם לשאול שאלה בשפה טבעית.</div></div>';
   h+='<h2 style="margin-top:26px">מרכז עיבוד</h2><div class="card" style="cursor:default"><h3>המנגנון פעיל</h3><div class="meta">עיבוד אוטומטי רץ כעשר דקות אחרי סוף כל שיעור, לפי מערכת השעות: ראשון — חוזים בצהריים וכתיבה ומחקר בערב · שני — חוקה בצהריים וחוזים אחר הצהריים · שלישי — תורת המשפט בערב · חמישי — חוקה אחר הצהריים ומבוא למשפט ישראלי בערב. אם לא נוסף תוכן חדש, הריצה מסתיימת בשקט. בחוזים מעובדים גם פסקי דין חדשים מתיקיית מקורות השיעור, גם בלי כתיבה בשיעור. האתר הזה מתעדכן אוטומטית עם כל עיבוד.</div></div>';
   app.innerHTML=h;
-  const chips=document.getElementById('chips'); let cur='';
-  const all=document.createElement('button'); all.className='chip on'; all.textContent='כל הקורסים'; all.onclick=()=>{cur='';document.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));all.classList.add('on');search()}; chips.appendChild(all);
-  for(const code of Object.keys(courses)){const b=document.createElement('button');b.className='chip';b.textContent=courses[code].name;b.onclick=()=>{cur=code;document.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));b.classList.add('on');search()};chips.appendChild(b)}
-  document.getElementById('q').addEventListener('input',search);
-  function search(){
-    const q=document.getElementById('q').value.trim(); const box=document.getElementById('results');
-    if(q.length<2){box.innerHTML='';return}
-    const hits=lessons.filter(l=>(!cur||l.course===cur)&&(l.text.includes(q)||l.topic.includes(q)));
-    if(!hits.length){box.innerHTML='<div class="meta" style="margin-top:10px">אין תוצאות</div>';return}
-    box.innerHTML=hits.map(l=>'<div class="card" onclick="location.hash=\'#/lesson/'+l.course+'/'+l.num+'/'+encodeURIComponent(l.status)+'\'"><h3>'+esc(courses[l.course].name)+' · שיעור '+l.num+' '+statusBadge(l.status)+'</h3><div class="meta">'+esc(l.topic||'')+'</div></div>').join('');
-  }
 }
 function coursePage(code){
   const c=courses[code]; let h='<a class="back" href="#/">→ חזרה לבית</a><h2>'+esc(c.name)+' <span class="badge">'+code+'</span></h2>';
@@ -214,9 +203,106 @@ function renderCard(course,lesson){
 }
 function flipCard(){const f=document.getElementById('flash'); if(f)f.innerHTML=esc(window._cardAnswer)}
 
+
+function norm(s){
+  s=(s||'').toLowerCase().replace(/[ך]/g,'כ').replace(/[ם]/g,'מ').replace(/[ן]/g,'נ').replace(/[ף]/g,'פ').replace(/[ץ]/g,'צ').replace(/["'״׳]/g,'');
+  return s;
+}
+function stems(s){
+  return norm(s).split(/[^א-תa-z0-9]+/).filter(Boolean).map(w=>{
+    let out=[w];
+    if(w.length>3 && /^[ובהלמשכ]/.test(w)) out.push(w.slice(1));
+    if(w.length>4 && /^[ובהלמשכ]/.test(w.slice(1))) out.push(w.slice(2));
+    return out;
+  }).flat();
+}
+let searchScope='', searchType='';
+function scoreUnit(u, qRaw, qTokens){
+  const title=norm(u.title), terms=(u.terms||[]).map(norm).join(' '), text=norm(u.text), section=norm(u.section);
+  let score=0;
+  if(qRaw.length>2 && (title.includes(norm(qRaw)) || terms.includes(norm(qRaw)))) score+=10;
+  for(const t of qTokens){
+    if(title.split(/[^א-תa-z0-9]+/).includes(t)) score+=5;
+    else if(terms.split(/[^א-תa-z0-9]+/).includes(t)) score+=4;
+    else if(section.includes(t)) score+=3;
+    else if(text.split(/[^א-תa-z0-9]+/).includes(t)) score+=2;
+  }
+  return score;
+}
+function searchPage(){
+  let h='<a class="back" href="#/">→ חזרה לבית</a><h2>חיפוש חכם</h2>';
+  h+='<input type="search" id="sq" placeholder="חפש מושג, כלל, פסק דין, סעיף חוק — או שאל שאלה מלאה" value="'+(window._lastQ||'')+'">';
+  h+='<div class="chips" id="scopeChips"></div><div class="chips" id="typeChips"></div><div id="suggest"></div><div id="sresults"></div>';
+  app.innerHTML=h; window.scrollTo(0,0);
+  const sc=document.getElementById('scopeChips');
+  const mk=(label,val,parent,cb)=>{const b=document.createElement('button');b.className='chip'+((cb()===val)?' on':'');b.textContent=label;b.onclick=()=>{cb(val);searchPage();const i=document.getElementById('sq'); if(i){i.focus()}};parent.appendChild(b)};
+  mk('כל המערכת','',sc,v=>{if(v!==undefined)searchScope=v;return searchScope});
+  for(const code of Object.keys(courses)) mk(courses[code].name,code,sc,v=>{if(v!==undefined)searchScope=v;return searchScope});
+  const tc=document.getElementById('typeChips');
+  mk('כל הסוגים','',tc,v=>{if(v!==undefined)searchType=v;return searchType});
+  ['כלל','חריג','מבחן','הבחנה','קייס','מושג','מקור','דברי מרצה'].forEach(t=>mk(t,t,tc,v=>{if(v!==undefined)searchType=v;return searchType}));
+  const inp=document.getElementById('sq');
+  inp.addEventListener('input',()=>{window._lastQ=inp.value; renderSuggest(inp.value); renderResults(inp.value)});
+  if(window._lastQ){renderSuggest(window._lastQ); renderResults(window._lastQ)}
+  inp.focus();
+}
+function renderSuggest(q){
+  const box=document.getElementById('suggest'); if(!box)return;
+  if(!q || q.trim().length<2){box.innerHTML='';return}
+  const qt=stems(q); const seen=new Set(); const sug=[];
+  for(const u of UNITS){
+    if(searchScope && u.course!==searchScope) continue;
+    const s=scoreUnit(u,q,qt);
+    if(s>=5 && !seen.has(u.title)){seen.add(u.title); sug.push(u.title)}
+    if(sug.length>=6)break;
+  }
+  box.innerHTML=sug.length? '<div class="chips">'+sug.map(t=>'<button class="chip" onclick="window._lastQ=this.textContent;searchPage()">'+esc(t)+'</button>').join('')+'</div>':'';
+}
+function renderResults(q){
+  const box=document.getElementById('sresults'); if(!box)return;
+  q=(q||'').trim();
+  if(q.length<2){box.innerHTML='';return}
+  const qt=stems(q);
+  let units=UNITS.filter(u=>(!searchScope||u.course===searchScope)&&(!searchType||u.type===searchType)).map(u=>({u,s:scoreUnit(u,q,qt)})).filter(x=>x.s>=4).sort((a,b)=>b.s-a.s);
+  const isQuestion=/^(מתי|איך|האם|מה|מי|למה|מדוע|איזה|אילו|כיצד)/.test(q)||q.includes('?');
+  let h='';
+  if(isQuestion){
+    if(units.length){
+      h+='<div class="expl"><b>תשובה מהחומרים שלך</b>';
+      units.slice(0,3).forEach(x=>{h+='<p style="margin:8px 0">'+esc(x.u.text)+' <span class="meta">['+esc(courses[x.u.course].name)+' · שיעור '+x.u.lesson+' · '+esc(x.u.section)+']</span></p>'});
+      h+='</div>';
+    } else {
+      h+='<div class="expl"><b>לא נמצא בחומרים שלך</b><div>אין בשיעורים המעובדים והמאומתים יחידת ידע שתומכת בתשובה לשאלה זו. לא הומצאה תשובה.</div></div>';
+    }
+  }
+  if(units.length){
+    h+='<h3>יחידות ידע</h3>';
+    units.slice(0,20).forEach(x=>{
+      const u=x.u;
+      h+='<div class="card" onclick="location.hash=\'#/lesson/'+u.course+'/'+u.lesson+'/'+encodeURIComponent(lessonStatus(u.course,u.lesson))+'\'"><h3>'+esc(u.title)+' <span class="badge ok">'+esc(u.type)+'</span> <span class="badge">מאומת</span></h3><div>'+esc(u.text)+'</div><div class="meta">'+esc(courses[u.course].name)+' · שיעור '+u.lesson+' · '+esc(u.section)+'</div></div>';
+    });
+  }
+  const pl=lessons.filter(l=>(!searchScope||l.course===searchScope)&&norm(l.text).includes(norm(q)));
+  if(pl.length){
+    h+='<h3>שיעורים שבהם המונח מופיע</h3>'+pl.slice(0,8).map(l=>'<div class="card" onclick="location.hash=\'#/lesson/'+l.course+'/'+l.num+'/'+encodeURIComponent(l.status)+'\'"><h3>'+esc(courses[l.course].name)+' · שיעור '+l.num+' '+statusBadge(l.status)+'</h3><div class="meta">'+esc(l.topic||'')+'</div></div>').join('');
+  }
+  const pq=PRACTICE.questions.filter(x=>(!searchScope||x.course===searchScope)&&(norm(x.q).includes(norm(q))||norm(x.explanation).includes(norm(q))));
+  const pc=PRACTICE.cases.filter(x=>(!searchScope||x.course===searchScope)&&(norm(x.title+x.facts).includes(norm(q))));
+  if(pq.length||pc.length){
+    h+='<h3>בתרגול</h3>';
+    pq.slice(0,5).forEach(x=>{h+='<div class="card" onclick="location.hash=\'#/practice/'+x.course+'/'+x.lesson+'\'"><h3>שאלה אמריקאית · '+esc(courses[x.course].name)+' שיעור '+x.lesson+'</h3><div class="meta">'+esc(x.q)+'</div></div>'});
+    pc.slice(0,5).forEach(x=>{h+='<div class="card" onclick="location.hash=\'#/practice/'+x.course+'/'+x.lesson+'\'"><h3>קייס · '+esc(x.title)+'</h3><div class="meta">'+esc(courses[x.course].name)+' · שיעור '+x.lesson+'</div></div>'});
+  }
+  if(!units.length && !pl.length && !pq.length && !pc.length && !isQuestion)
+    h+='<div class="meta" style="margin-top:12px">לא נמצא בחומרים שלך. נסה ניסוח אחר או מונח קרוב.</div>';
+  box.innerHTML=h;
+}
+function lessonStatus(c,n){const l=lessons.find(x=>x.course===c&&x.num===n);return l?l.status:''}
+
 function route(){
   const parts=location.hash.replace(/^#\//,'').split('/');
-  if(parts[0]==='course')coursePage(parts[1]);
+  if(parts[0]==='search')searchPage();
+  else if(parts[0]==='course')coursePage(parts[1]);
   else if(parts[0]==='practice'&&parts[1]&&parts[2])practiceLesson(parts[1],parseInt(parts[2]));
   else if(parts[0]==='practice')practiceHome();
   else if(parts[0]==='lesson')lessonPage(parts[1],parseInt(parts[2]),decodeURIComponent(parts[3]||''));
@@ -224,8 +310,8 @@ function route(){
 }
 window.addEventListener('hashchange',()=>{if(DATA)route()});
 app.innerHTML='<div class="meta" style="padding:30px 0">טוען את אסכולה…</div>';
-Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json())])
-.then(([d,p])=>{DATA=d; PRACTICE=p; courses=DATA.courses; lessons=DATA.lessons; route()})
+Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json()), fetch('units.json').then(r=>r.json()).catch(()=>({units:[]}))])
+.then(([d,p,u])=>{DATA=d; PRACTICE=p; UNITS=u.units||[]; courses=DATA.courses; lessons=DATA.lessons; route()})
 .catch(e=>{app.innerHTML='<div class="meta" style="padding:30px 0">שגיאה בטעינת הנתונים. נסה לרענן את העמוד.</div>'});
 </script>
 </body>
