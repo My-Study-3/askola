@@ -393,6 +393,14 @@ function sourcePage(id){
   let h='<a class="back" href="#/sources">→ אזור המקורות</a><h2>'+esc(s.label)+' <span class="badge ok">'+esc(s.kind)+'</span></h2>';
   if(s.citation)h+='<div class="meta">מראה מקום: '+esc(s.citation)+'</div>';
   if(s.summary)h+='<div class="expl"><b>המקור כפי שהוא נלמד אצלך</b><div>'+esc(s.summary)+'</div></div>';
+  if(s.analysis && s.analysis.length){
+    h+='<h3>ניתוח המקור</h3><div class="meta" style="margin-bottom:8px">הניתוח מורכב מהניתוח שבחומרים שלך עצמם: איך השיעורים פירקו את המקור, איזה כלל חולץ ממנו, ואיפה גבולותיו.</div>';
+    let lastPart='';
+    s.analysis.forEach(a=>{
+      if(a.part!==lastPart){h+='<h3 style="margin:12px 0 4px">'+esc(a.part)+'</h3>'; lastPart=a.part}
+      h+='<div class="card" onclick="location.hash=\'#/lesson/'+a.course+'/'+a.lesson+'/'+encodeURIComponent(lessonStatus(a.course,a.lesson))+'\'"><h3>'+esc(a.title)+'</h3><div>'+esc(a.text)+'</div><div class="meta">'+esc(courses[a.course]?courses[a.course].name:a.course)+' · שיעור '+a.lesson+' · '+esc(a.section)+'</div></div>';
+    });
+  }
   if(s.conceptKey)h+='<div class="chips"><button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(s.conceptKey)+'\'">פתח בגרף המושגים</button></div>';
   h+='<h3>מפנים אליו מהשיעורים</h3>'+s.mentions.map(m=>'<div class="card" onclick="location.hash=\'#/lesson/'+m.course+'/'+m.lesson+'/'+encodeURIComponent(lessonStatus(m.course,m.lesson))+'\'"><h3>'+esc(m.unit)+' <span class="badge">'+esc(m.type)+'</span></h3><div class="meta">'+esc(courses[m.course]?courses[m.course].name:m.course)+' · שיעור '+m.lesson+' · '+esc(m.section)+'</div></div>').join('');
   if(s.practiceRefs.length)h+='<h3>מפנים אליו מהתרגול</h3>'+s.practiceRefs.map(r=>'<div class="card" onclick="location.hash=\'#/practice/'+r.course+'/'+r.lesson+'\'"><h3>'+esc(r.kind)+' · '+esc(courses[r.course]?courses[r.course].name:r.course)+' שיעור '+r.lesson+'</h3><div class="meta">'+esc(r.label)+'</div></div>').join('');
