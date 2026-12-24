@@ -53,7 +53,7 @@ footer{color:var(--mut);text-align:center;padding:20px;font-size:13px}
 <main id="app"></main>
 <footer>אסכולה · מתעדכן אוטומטית אחרי כל עיבוד שיעור</footer>
 <script>
-let DATA = null, PRACTICE = null, UNITS = [], GRAPH = {concepts:[]}, courses = {}, lessons = [];
+let DATA = null, PRACTICE = null, UNITS = [], GRAPH = {concepts:[]}, SOURCES = [], courses = {}, lessons = [];
 let INTENT = '';
 function intentOf(q){ if(/הבדל|בין .* ל/.test(q))return 'הבחנה'; if(/חריג|סייג|מתי לא|אינו חל/.test(q))return 'חריג'; if(/איפה|היכן|מי אמר|מקור|פסק דין|נקבע/.test(q))return 'מקור'; if(/מה זה|מהי |מהו |הגדר/.test(q))return 'מושג'; if(/מתי|איך|האם|כיצד/.test(q))return 'מבחן'; return '' }
 const app = document.getElementById('app');
@@ -286,6 +286,10 @@ function renderResults(q){
       h+='<div class="card" onclick="location.hash=\'#/lesson/'+u.course+'/'+u.lesson+'/'+encodeURIComponent(lessonStatus(u.course,u.lesson))+'\'"><h3>'+esc(u.title)+' <span class="badge ok">'+esc(u.type)+'</span> <span class="badge">מאומת</span></h3><div>'+esc(u.text)+'</div><div class="meta">'+esc(courses[u.course].name)+' · שיעור '+u.lesson+' · '+esc(u.section)+'</div></div>';
     });
   }
+  const sHits=SOURCES.filter(s=>norm(s.label).includes(norm(q))||norm(q).includes(norm(s.label.split(' ')[0]))&&s.label.length>3);
+  if(sHits.length){
+    h+='<h3>מקורות</h3>'+sHits.slice(0,6).map(s=>'<div class="card" onclick="location.hash=\'#/source/'+s.id+'\'"><h3>'+esc(s.label)+' <span class="badge ok">'+esc(s.kind)+'</span></h3><div class="meta">מפנים אליו: '+s.mentions.length+' יחידות ידע · '+s.practiceRefs.length+' פריטי תרגול</div></div>').join('');
+  }
   const pl=lessons.filter(l=>(!searchScope||l.course===searchScope)&&norm(l.text).includes(norm(q)));
   if(pl.length){
     h+='<h3>שיעורים שבהם המונח מופיע</h3>'+pl.slice(0,8).map(l=>'<div class="card" onclick="location.hash=\'#/lesson/'+l.course+'/'+l.num+'/'+encodeURIComponent(l.status)+'\'"><h3>'+esc(courses[l.course].name)+' · שיעור '+l.num+' '+statusBadge(l.status)+'</h3><div class="meta">'+esc(l.topic||'')+'</div></div>').join('');
@@ -367,12 +371,42 @@ function issuesPage(){
   };
 }
 
+
+function sourcesPage(){
+  let h='<a class="back" href="#/">→ חזרה לבית</a><h2>אזור המקורות</h2><div class="meta" style="margin-bottom:10px">כל מקור ראשוני שהחומרים שלך נשענים עליו: פסקי דין, דברי חקיקה ומסמכים מכוננים. לצד כל מקור מרוכז כל חומר שמפנה אליו, כדי שתגיע מהמקור אל השיעור ומהשיעור אל המקור.</div>';
+  h+='<input type="search" id="sq2" placeholder="סנן מקורות…"><div id="slist"></div>';
+  app.innerHTML=h; window.scrollTo(0,0);
+  const render=(q)=>{
+    const list=SOURCES.filter(s=>!q||norm(s.label).includes(norm(q)));
+    const kinds=['פסק דין','דבר חקיקה','מסמך מכונן'];
+    document.getElementById('slist').innerHTML=kinds.map(k=>{
+      const items=list.filter(s=>s.kind===k); if(!items.length)return '';
+      return '<h3>'+k+'</h3>'+items.map(s=>'<div class="card" onclick="location.hash=\'#/source/'+s.id+'\'"><h3>'+esc(s.label)+(s.citation?' <span class="meta">'+esc(s.citation)+'</span>':'')+'</h3><div class="meta">מפנים אליו: '+s.mentions.length+' יחידות ידע · '+s.practiceRefs.length+' פריטי תרגול</div></div>').join('');
+    }).join('')||'<div class="meta">לא נמצא מקור כזה בחומרים שלך.</div>';
+  };
+  render('');
+  document.getElementById('sq2').addEventListener('input',e=>render(e.target.value));
+}
+function sourcePage(id){
+  const s=SOURCES.find(x=>x.id===id);
+  if(!s){app.innerHTML='<a class="back" href="#/sources">→ אזור המקורות</a><p>המקור לא נמצא.</p>';return}
+  let h='<a class="back" href="#/sources">→ אזור המקורות</a><h2>'+esc(s.label)+' <span class="badge ok">'+esc(s.kind)+'</span></h2>';
+  if(s.citation)h+='<div class="meta">מראה מקום: '+esc(s.citation)+'</div>';
+  if(s.summary)h+='<div class="expl"><b>המקור כפי שהוא נלמד אצלך</b><div>'+esc(s.summary)+'</div></div>';
+  if(s.conceptKey)h+='<div class="chips"><button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(s.conceptKey)+'\'">פתח בגרף המושגים</button></div>';
+  h+='<h3>מפנים אליו מהשיעורים</h3>'+s.mentions.map(m=>'<div class="card" onclick="location.hash=\'#/lesson/'+m.course+'/'+m.lesson+'/'+encodeURIComponent(lessonStatus(m.course,m.lesson))+'\'"><h3>'+esc(m.unit)+' <span class="badge">'+esc(m.type)+'</span></h3><div class="meta">'+esc(courses[m.course]?courses[m.course].name:m.course)+' · שיעור '+m.lesson+' · '+esc(m.section)+'</div></div>').join('');
+  if(s.practiceRefs.length)h+='<h3>מפנים אליו מהתרגול</h3>'+s.practiceRefs.map(r=>'<div class="card" onclick="location.hash=\'#/practice/'+r.course+'/'+r.lesson+'\'"><h3>'+esc(r.kind)+' · '+esc(courses[r.course]?courses[r.course].name:r.course)+' שיעור '+r.lesson+'</h3><div class="meta">'+esc(r.label)+'</div></div>').join('');
+  app.innerHTML=h; window.scrollTo(0,0);
+}
+
 function route(){
   const parts=location.hash.replace(/^#\//,'').split('/');
   if(parts[0]==='search')searchPage();
   else if(parts[0]==='concepts')conceptsPage();
   else if(parts[0]==='concept')conceptPage(decodeURIComponent(parts[1]||''));
   else if(parts[0]==='issues')issuesPage();
+  else if(parts[0]==='sources')sourcesPage();
+  else if(parts[0]==='source')sourcePage(parts[1]);
   else if(parts[0]==='course')coursePage(parts[1]);
   else if(parts[0]==='practice'&&parts[1]&&parts[2])practiceLesson(parts[1],parseInt(parts[2]));
   else if(parts[0]==='practice')practiceHome();
@@ -381,8 +415,8 @@ function route(){
 }
 window.addEventListener('hashchange',()=>{if(DATA)route()});
 app.innerHTML='<div class="meta" style="padding:30px 0">טוען את אסכולה…</div>';
-Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json()), fetch('units.json').then(r=>r.json()).catch(()=>({units:[]})), fetch('graph.json').then(r=>r.json()).catch(()=>({concepts:[]}))])
-.then(([d,p,u,g])=>{DATA=d; PRACTICE=p; UNITS=u.units||[]; GRAPH=g||{concepts:[]}; courses=DATA.courses; lessons=DATA.lessons; route()})
+Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json()), fetch('units.json').then(r=>r.json()).catch(()=>({units:[]})), fetch('graph.json').then(r=>r.json()).catch(()=>({concepts:[]})), fetch('sources.json').then(r=>r.json()).catch(()=>({sources:[]}))])
+.then(([d,p,u,g,s])=>{DATA=d; PRACTICE=p; UNITS=u.units||[]; GRAPH=g||{concepts:[]}; SOURCES=(s&&s.sources)||[]; courses=DATA.courses; lessons=DATA.lessons; route()})
 .catch(e=>{app.innerHTML='<div class="meta" style="padding:30px 0">שגיאה בטעינת הנתונים. נסה לרענן את העמוד.</div>'});
 </script>
 </body>
