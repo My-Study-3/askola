@@ -53,7 +53,9 @@ footer{color:var(--mut);text-align:center;padding:20px;font-size:13px}
 <main id="app"></main>
 <footer>אסכולה · מתעדכן אוטומטית אחרי כל עיבוד שיעור</footer>
 <script>
-let DATA = null, PRACTICE = null, UNITS = [], courses = {}, lessons = [];
+let DATA = null, PRACTICE = null, UNITS = [], GRAPH = {concepts:[]}, courses = {}, lessons = [];
+let INTENT = '';
+function intentOf(q){ if(/הבדל|בין .* ל/.test(q))return 'הבחנה'; if(/חריג|סייג|מתי לא|אינו חל/.test(q))return 'חריג'; if(/איפה|היכן|מי אמר|מקור|פסק דין|נקבע/.test(q))return 'מקור'; if(/מה זה|מהי |מהו |הגדר/.test(q))return 'מושג'; if(/מתי|איך|האם|כיצד/.test(q))return 'מבחן'; return '' }
 const app = document.getElementById('app');
 function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;')}
 function courseLessons(code){return lessons.filter(l=>l.course===code).sort((a,b)=>a.num-b.num || (a.status<b.status?-1:1))}
@@ -221,6 +223,8 @@ function scoreUnit(u, qRaw, qTokens){
   const title=norm(u.title), terms=(u.terms||[]).map(norm).join(' '), text=norm(u.text), section=norm(u.section);
   let score=0;
   if(qRaw.length>2 && (title.includes(norm(qRaw)) || terms.includes(norm(qRaw)))) score+=10;
+  if(INTENT && u.type===INTENT) score*=1.8;
+  if(INTENT==='מקור' && (u.type==='קייס')) score*=1.5;
   for(const t of qTokens){
     if(title.split(/[^א-תa-z0-9]+/).includes(t)) score+=5;
     else if(terms.split(/[^א-תa-z0-9]+/).includes(t)) score+=4;
@@ -262,7 +266,7 @@ function renderResults(q){
   const box=document.getElementById('sresults'); if(!box)return;
   q=(q||'').trim();
   if(q.length<2){box.innerHTML='';return}
-  const qt=stems(q);
+  const qt=stems(q); INTENT=intentOf(q);
   let units=UNITS.filter(u=>(!searchScope||u.course===searchScope)&&(!searchType||u.type===searchType)).map(u=>({u,s:scoreUnit(u,q,qt)})).filter(x=>x.s>=4).sort((a,b)=>b.s-a.s);
   const isQuestion=/^(מתי|איך|האם|מה|מי|למה|מדוע|איזה|אילו|כיצד)/.test(q)||q.includes('?');
   let h='';
@@ -293,15 +297,82 @@ function renderResults(q){
     pq.slice(0,5).forEach(x=>{h+='<div class="card" onclick="location.hash=\'#/practice/'+x.course+'/'+x.lesson+'\'"><h3>שאלה אמריקאית · '+esc(courses[x.course].name)+' שיעור '+x.lesson+'</h3><div class="meta">'+esc(x.q)+'</div></div>'});
     pc.slice(0,5).forEach(x=>{h+='<div class="card" onclick="location.hash=\'#/practice/'+x.course+'/'+x.lesson+'\'"><h3>קייס · '+esc(x.title)+'</h3><div class="meta">'+esc(courses[x.course].name)+' · שיעור '+x.lesson+'</div></div>'});
   }
+  if(units.length){
+    const topKeys=new Set(); units.slice(0,3).forEach(x=>{GRAPH.concepts.forEach(c=>{if(c.mentions.some(m=>m.unit===x.u.title)) topKeys.add(c.key)})});
+    const rel=[]; const seen=new Set();
+    GRAPH.concepts.forEach(c=>{if(topKeys.has(c.key)) c.related.forEach(r=>{if(!seen.has(r.key)&&!topKeys.has(r.key)){seen.add(r.key); rel.push(r)}})});
+    if(rel.length) h+='<h3>המשך טבעי</h3><div class="chips">'+rel.slice(0,8).map(r=>'<button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(r.key)+'\'">'+esc(r.label)+'</button>').join('')+'</div>';
+  }
   if(!units.length && !pl.length && !pq.length && !pc.length && !isQuestion)
     h+='<div class="meta" style="margin-top:12px">לא נמצא בחומרים שלך. נסה ניסוח אחר או מונח קרוב.</div>';
   box.innerHTML=h;
 }
 function lessonStatus(c,n){const l=lessons.find(x=>x.course===c&&x.num===n);return l?l.status:''}
 
+
+function conceptsPage(){
+  let h='<a class="back" href="#/">→ חזרה לבית</a><h2>גרף המושגים של התואר</h2><div class="meta" style="margin-bottom:10px">כל צומת בגרף נשען על יחידות ידע מאומתות מהשיעורים שלך. בחר מושג כדי לראות איפה הוזכר, באיזה הקשר, ומה קשור אליו.</div>';
+  h+='<input type="search" id="cq" placeholder="סנן מושגים…"><div id="clist"></div>';
+  app.innerHTML=h; window.scrollTo(0,0);
+  const render=(q)=>{
+    const list=GRAPH.concepts.filter(c=>!q||norm(c.label).includes(norm(q)));
+    const byKind={}; list.forEach(c=>{(byKind[c.kind]=byKind[c.kind]||[]).push(c)});
+    document.getElementById('clist').innerHTML=Object.keys(byKind).map(k=>'<h3>'+esc(k)+'ים</h3>'+byKind[k].map(c=>{
+      const cs=[...new Set(c.mentions.map(m=>courses[m.course]?courses[m.course].name:m.course))];
+      return '<div class="card" onclick="location.hash=\'#/concept/'+encodeURIComponent(c.key)+'\'"><h3>'+esc(c.label)+'</h3><div class="meta">הוזכר ב־'+c.mentions.length+' יחידות · '+esc(cs.join(' · '))+'</div></div>'}).join('')).join('')||'<div class="meta">לא נמצא מושג כזה בחומרים שלך.</div>';
+  };
+  render('');
+  document.getElementById('cq').addEventListener('input',e=>render(e.target.value));
+}
+function conceptPage(key){
+  const c=GRAPH.concepts.find(x=>x.key===key);
+  if(!c){app.innerHTML='<a class="back" href="#/concepts">→ לגרף המושגים</a><p>המושג לא נמצא.</p>';return}
+  let h='<a class="back" href="#/concepts">→ גרף המושגים</a><h2>'+esc(c.label)+' <span class="badge ok">'+esc(c.kind)+'</span></h2>';
+  const groups={'מושג':'הגדרה ומהות','כלל':'כללים','מבחן':'מבחנים','חריג':'חריגים וסייגים','קייס':'קייסים','הבחנה':'הבחנות','מקור':'מקורות','דברי מרצה':'דברי מרצה'};
+  const seenUnits=new Set();
+  for(const t of Object.keys(groups)){
+    const ms=c.mentions.filter(m=>m.type===t && !seenUnits.has(m.unit) && seenUnits.add(m.unit));
+    if(!ms.length)continue;
+    h+='<h3>'+groups[t]+'</h3>'+ms.map(m=>{
+      const u=UNITS.find(x=>x.title===m.unit);
+      return '<div class="card" onclick="location.hash=\'#/lesson/'+m.course+'/'+m.lesson+'/'+encodeURIComponent(lessonStatus(m.course,m.lesson))+'\'"><h3>'+esc(m.unit)+'</h3>'+(u?'<div>'+esc(u.text)+'</div>':'')+'<div class="meta">'+esc(courses[m.course]?courses[m.course].name:m.course)+' · שיעור '+m.lesson+' · '+esc(m.section)+'</div></div>'}).join('');
+  }
+  h+='<h3>איפה הוזכר — המפה המלאה</h3>'+c.mentions.map(m=>'<div class="card" onclick="location.hash=\'#/lesson/'+m.course+'/'+m.lesson+'/'+encodeURIComponent(lessonStatus(m.course,m.lesson))+'\'"><div class="meta">'+esc(courses[m.course]?courses[m.course].name:m.course)+' · שיעור '+m.lesson+' · '+esc(m.section)+' · '+esc(m.type)+': '+esc(m.unit)+'</div></div>').join('');
+  if(c.related.length) h+='<h3>קשור אליו בבניין</h3><div class="chips">'+c.related.map(r=>'<button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(r.key)+'\'">'+esc(r.label)+'</button>').join('')+'</div>';
+  const pq=PRACTICE.questions.filter(x=>norm(x.q+x.explanation).includes(norm(c.label.split(' ')[0])));
+  app.innerHTML=h; window.scrollTo(0,0);
+}
+function issuesPage(){
+  let h='<a class="back" href="#/">→ חזרה לבית</a><h2>זיהוי סוגייה</h2><div class="meta" style="margin-bottom:10px">הדבק כאן עובדות של מקרה. המנוע יפרק אותן לסוגיות אפשריות וימפה כל אחת לכלל, למבחן, לחריגים ולקייסים — רק מהחומרים שלך, עם הפניה לכל מקור. זיהוי שלא נשען על יחידה מאומתת לא יוצג.</div>';
+  h+='<textarea id="facts" rows="7" style="width:100%;padding:12px;border-radius:10px;border:1px solid #d8d2c4;font-family:inherit;font-size:16px" placeholder="למשל: ספק איים על קבלן שאם לא יחתום על הנחה נוספת יסגור לו את האתר מחר בבוקר…"></textarea><button class="btn" id="analyze">מפה את הסוגיות</button><div id="imap" style="margin-top:14px"></div>';
+  app.innerHTML=h; window.scrollTo(0,0);
+  document.getElementById('analyze').onclick=()=>{
+    const text=document.getElementById('facts').value.trim();
+    const box=document.getElementById('imap');
+    if(text.length<15){box.innerHTML='<div class="meta">הדבק עובדות מלאות יותר כדי שהמיפוי יהיה אמין.</div>';return}
+    const qt=stems(text); INTENT='';
+    const scored=UNITS.map(u=>({u,s:scoreUnit(u,'',qt)})).filter(x=>x.s>=6).sort((a,b)=>b.s-a.s);
+    if(!scored.length){box.innerHTML='<div class="expl"><b>לא זוהתה סוגייה מהחומרים שלך</b><div>העובדות שהודבקו לא התחברו לאף יחידת ידע מאומתת. לא ניחשתי.</div></div>';return}
+    const clusters={};
+    scored.forEach(x=>{const k=x.u.course+'|'+x.u.lesson; (clusters[k]=clusters[k]||[]).push(x)});
+    let out='<h3>מפת סוגיות</h3>';
+    Object.keys(clusters).sort((a,b)=>clusters[b].reduce((s,x)=>s+x.s,0)-clusters[a].reduce((s,x)=>s+x.s,0)).forEach(k=>{
+      const [course,lesson]=k.split('|'); const items=clusters[k];
+      out+='<div class="expl"><b>'+esc(courses[course].name)+' · שיעור '+lesson+'</b>';
+      const order=['כלל','מבחן','מושג','חריג','הבחנה','קייס','מקור','דברי מרצה'];
+      order.forEach(t=>{items.filter(x=>x.u.type===t).slice(0,3).forEach(x=>{out+='<p style="margin:7px 0"><span class="badge ok">'+esc(t)+'</span> <b>'+esc(x.u.title)+'</b> — '+esc(x.u.text)+' <span class="meta">['+esc(x.u.section)+']</span></p>'})});
+      out+='<button class="btn alt" onclick="location.hash=\'#/lesson/'+course+'/'+lesson+'/'+encodeURIComponent(lessonStatus(course,lesson))+'\'">פתח את השיעור</button></div>';
+    });
+    box.innerHTML=out;
+  };
+}
+
 function route(){
   const parts=location.hash.replace(/^#\//,'').split('/');
   if(parts[0]==='search')searchPage();
+  else if(parts[0]==='concepts')conceptsPage();
+  else if(parts[0]==='concept')conceptPage(decodeURIComponent(parts[1]||''));
+  else if(parts[0]==='issues')issuesPage();
   else if(parts[0]==='course')coursePage(parts[1]);
   else if(parts[0]==='practice'&&parts[1]&&parts[2])practiceLesson(parts[1],parseInt(parts[2]));
   else if(parts[0]==='practice')practiceHome();
@@ -310,8 +381,8 @@ function route(){
 }
 window.addEventListener('hashchange',()=>{if(DATA)route()});
 app.innerHTML='<div class="meta" style="padding:30px 0">טוען את אסכולה…</div>';
-Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json()), fetch('units.json').then(r=>r.json()).catch(()=>({units:[]}))])
-.then(([d,p,u])=>{DATA=d; PRACTICE=p; UNITS=u.units||[]; courses=DATA.courses; lessons=DATA.lessons; route()})
+Promise.all([fetch('data.json').then(r=>r.json()), fetch('practice.json').then(r=>r.json()), fetch('units.json').then(r=>r.json()).catch(()=>({units:[]})), fetch('graph.json').then(r=>r.json()).catch(()=>({concepts:[]}))])
+.then(([d,p,u,g])=>{DATA=d; PRACTICE=p; UNITS=u.units||[]; GRAPH=g||{concepts:[]}; courses=DATA.courses; lessons=DATA.lessons; route()})
 .catch(e=>{app.innerHTML='<div class="meta" style="padding:30px 0">שגיאה בטעינת הנתונים. נסה לרענן את העמוד.</div>'});
 </script>
 </body>
