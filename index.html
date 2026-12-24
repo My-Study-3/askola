@@ -29,6 +29,14 @@ input[type=search]{width:100%;padding:12px 14px;border-radius:10px;border:1px so
 .lesson-body .h{font-weight:700;color:var(--acc);margin:20px 0 8px;font-size:17px}
 .toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin:14px 0}
 .toc a{display:block;color:var(--txt);padding:3px 0}
+.toc{position:sticky;top:56px;max-height:48vh;overflow:auto;z-index:20}
+.toc a.active{color:var(--acc);font-weight:700}
+.topnav{position:sticky;top:0;z-index:50;background:var(--bg,#141414);border-bottom:1px solid var(--line);padding:8px 0;display:flex;gap:6px;flex-wrap:wrap}
+.topnav a{color:var(--txt);font-size:14px;padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--card)}
+.crumb{font-size:13px;color:var(--mut);margin:6px 0 10px}
+.crumb a{color:var(--acc)}
+a.topiclink{color:var(--acc);border-bottom:1px dotted var(--acc)}
+.seeref{font-size:14.5px;margin:5px 0}
 .navrow{display:flex;justify-content:space-between;gap:10px;margin-top:24px}
 .btn{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 16px;color:var(--txt);cursor:pointer}
 .kpi{display:flex;gap:10px;flex-wrap:wrap}
@@ -50,6 +58,7 @@ footer{color:var(--mut);text-align:center;padding:20px;font-size:13px}
 <h1>אסכולה</h1>
 <div class="sub">סביבת הלימודים המשפטית האישית של ירין · הפקולטה למשפטים, האוניברסיטה העברית</div>
 </header>
+<nav class="topnav"><a href="#/">בית</a><a href="#/search">חיפוש חכם</a><a href="#/practice">תרגול</a><a href="#/concepts">גרף מושגים</a><a href="#/sources">אזור המקורות</a><a href="#/issues">זיהוי סוגייה</a></nav>
 <main id="app"></main>
 <footer>אסכולה · מתעדכן אוטומטית אחרי כל עיבוד שיעור</footer>
 <script>
@@ -73,11 +82,15 @@ function home(){
   app.innerHTML=h;
 }
 function coursePage(code){
-  const c=courses[code]; let h='<a class="back" href="#/">→ חזרה לבית</a><h2>'+esc(c.name)+' <span class="badge">'+code+'</span></h2>';
-  if(c.lecturer)h+='<div class="meta">'+esc(c.lecturer)+'</div>';
+  const c=courses[code]; let h=crumb([{label:'בית',href:'#/'},{label:c.name}])+'<h2>'+esc(c.name)+' <span class="badge">'+code+'</span></h2>';
+  if(c.lecturer)h+='<div class="meta">'+esc(c.lecturer)+(c.semester?' · סמסטר '+esc(c.semester):'')+'</div>';
   const ls=courseLessons(code);
   if(!ls.length)h+='<div class="meta">אין שיעורים עדיין בקורס זה.</div>';
   h+=ls.map(l=>'<div class="card" onclick="location.hash=\'#/lesson/'+l.course+'/'+l.num+'/'+encodeURIComponent(l.status)+'\'"><h3>שיעור '+l.num+' '+statusBadge(l.status)+'</h3><div class="meta">'+esc(l.topic||'בלוק הכנה')+'</div></div>').join('');
+  const cps=GRAPH.concepts.filter(x=>x.mentions.some(m=>m.course===code));
+  if(cps.length)h+='<h3>נושאים מרכזיים בקורס</h3><div class="chips">'+cps.slice(0,14).map(x=>'<button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(x.key)+'\'">'+esc(x.label)+'</button>').join('')+'</div>';
+  const bridges=cps.filter(x=>x.mentions.some(m=>m.course!==code));
+  if(bridges.length)h+='<h3>גשרים לקורסים אחרים</h3>'+bridges.slice(0,8).map(x=>{const others=[...new Set(x.mentions.filter(m=>m.course!==code).map(m=>courses[m.course]?courses[m.course].name:m.course))];return '<div class="seeref">'+esc(x.label)+' — מופיע גם ב: '+esc(others.join(' · '))+' · <a href="#/concept/'+encodeURIComponent(x.key)+'">למפת המושג</a></div>'}).join('');
   app.innerHTML=h; window.scrollTo(0,0);
 }
 function lessonPage(code,num,status){
@@ -92,15 +105,31 @@ function lessonPage(code,num,status){
     if(isH){n++; toc.push({n,t}); body+='<div class="h" id="s'+n+'">'+esc(t)+'</div>'}
     else body+='<p>'+esc(t)+'</p>';
   }
-  let h='<a class="back" href="#/course/'+code+'">→ חזרה ל'+esc(courses[code].name)+'</a>';
+  let h=crumb([{label:'בית',href:'#/'},{label:courses[code].name,href:'#/course/'+code},{label:'שיעור '+l.num}]);
   h+='<h2>שיעור '+l.num+' '+statusBadge(l.status)+'</h2><div class="meta">'+esc(l.topic||'')+'</div>';
-  if(toc.length>2)h+='<div class="toc"><b>תוכן עניינים</b>'+toc.map(x=>'<a href="#s'+x.n+'" onclick="document.getElementById(\'s'+x.n+'\').scrollIntoView({behavior:\'smooth\'});return false">'+esc(x.t)+'</a>').join('')+'</div>';
-  h+='<div class="lesson-body">'+body+'</div>';
+  const myConcepts=lessonConcepts(code,l.num);
+  if(myConcepts.length)h+='<div class="chips" style="margin:8px 0"><span class="meta">נושאים בשיעור:</span>'+myConcepts.slice(0,10).map(c=>'<button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(c.key)+'\'">'+esc(c.label)+'</button>').join('')+'</div>';
+  if(toc.length>2)h+='<div class="toc" id="tocbox"><b>תוכן עניינים</b>'+toc.map(x=>'<a data-sec="s'+x.n+'" href="#s'+x.n+'" onclick="document.getElementById(\'s'+x.n+'\').scrollIntoView({behavior:\'smooth\'});return false">'+esc(x.t)+'</a>').join('')+'</div>';
+  h+='<div class="lesson-body" id="lbody">'+body+'</div>';
+  if(myConcepts.length){
+    const refs={};
+    myConcepts.forEach(c=>{c.mentions.forEach(m=>{ if(!(m.course===code&&m.lesson===l.num)){ const k=m.course+'|'+m.lesson; (refs[k]=refs[k]||{course:m.course,lesson:m.lesson,topics:[]}).topics.push(c.label) } })});
+    const refList=Object.values(refs);
+    if(refList.length){
+      h+='<h3>ראה גם — נושאי השיעור בשיעורים אחרים</h3>'+refList.map(r=>'<div class="seeref">'+esc(r.topics.slice(0,3).join(' · '))+' — ראה <a href="#/lesson/'+r.course+'/'+r.lesson+'/'+encodeURIComponent(lessonStatus(r.course,r.lesson))+'">שיעור '+r.lesson+' בקורס '+esc(courses[r.course]?courses[r.course].name:r.course)+'</a></div>').join('');
+    }
+  }
   h+='<div class="navrow">';
   h+= idx>0 ? '<button class="btn" onclick="location.hash=\'#/lesson/'+code+'/'+ls[idx-1].num+'/'+encodeURIComponent(ls[idx-1].status)+'\'">→ שיעור קודם</button>' : '<span></span>';
   h+= idx<ls.length-1 ? '<button class="btn" onclick="location.hash=\'#/lesson/'+code+'/'+ls[idx+1].num+'/'+encodeURIComponent(ls[idx+1].status)+'\'">שיעור הבא ←</button>' : '<span></span>';
   h+='</div>';
   app.innerHTML=h; window.scrollTo(0,0);
+  autolink(document.getElementById('lbody'));
+  const tocLinks=document.querySelectorAll('#tocbox a[data-sec]');
+  if(tocLinks.length){
+    const spy=()=>{ let cur=''; toc.forEach(x=>{ const el=document.getElementById('s'+x.n); if(el && el.getBoundingClientRect().top<160) cur='s'+x.n }); tocLinks.forEach(a=>a.classList.toggle('active', a.dataset.sec===cur)) };
+    window.removeEventListener('scroll', window._spy||(()=>{})); window._spy=spy; window.addEventListener('scroll', spy, {passive:true}); spy();
+  }
 }
 
 function prog(){try{return JSON.parse(localStorage.getItem('askola_progress')||'{}')}catch(e){return{}}}
@@ -121,10 +150,15 @@ function practiceHome(){
   app.innerHTML=h; window.scrollTo(0,0);
 }
 function practiceLesson(course,lesson){
+  const _srcs=SOURCES.filter(s=>s.mentions.some(m=>m.course===course&&m.lesson==lesson));
+  const _cps=lessonConcepts(course,lesson);
   const qs=PRACTICE.questions.filter(q=>q.course===course&&q.lesson==lesson);
   const cs=PRACTICE.cases.filter(c=>c.course===course&&c.lesson==lesson);
   const cds=PRACTICE.cards.filter(c=>c.course===course&&c.lesson==lesson);
-  let h='<a class="back" href="#/practice">→ חזרה לתרגול</a><h2>'+esc(courses[course].name)+' · שיעור '+lesson+'</h2>';
+  let h=crumb([{label:'בית',href:'#/'},{label:'תרגול',href:'#/practice'},{label:(courses[course]?courses[course].name:course)+' · שיעור '+lesson}]);
+  if(_srcs.length)h+='<div class="chips" style="margin:6px 0"><span class="meta">מקורות בשיעור:</span>'+_srcs.map(s=>'<button class="chip" onclick="location.hash=\'#/source/'+s.id+'\'">'+esc(s.label)+'</button>').join('')+'</div>';
+  if(_cps.length)h+='<div class="chips" style="margin:6px 0"><span class="meta">מושגים:</span>'+_cps.slice(0,8).map(c=>'<button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(c.key)+'\'">'+esc(c.label)+'</button>').join('')+'</div>';
+  h+='<h2>'+esc(courses[course].name)+' · שיעור '+lesson+'</h2>';
   h+='<div class="card" onclick="runMcq(\''+course+'\','+lesson+',\'guided\')"><h3>תרגול מודרך</h3><div class="meta">'+qs.length+' שאלות אמריקאיות עם משוב מיידי, הסבר ומקור לכל שאלה</div></div>';
   h+='<div class="card" onclick="runMcq(\''+course+'\','+lesson+',\'exam\')"><h3>מבחן</h3><div class="meta">בלי רמזים ובלי משוב באמצע, בתנאי זמן. התשובות וההסברים נחשפים רק בסוף</div></div>';
   h+='<div class="card" onclick="showCases(\''+course+'\','+lesson+')"><h3>קייסים</h3><div class="meta">'+cs.length+' קייסים עם ניתוח מובנה מוסתר עד לחשיפה</div></div>';
@@ -393,10 +427,60 @@ function sourcePage(id){
   let h='<a class="back" href="#/sources">→ אזור המקורות</a><h2>'+esc(s.label)+' <span class="badge ok">'+esc(s.kind)+'</span></h2>';
   if(s.citation)h+='<div class="meta">מראה מקום: '+esc(s.citation)+'</div>';
   if(s.summary)h+='<div class="expl"><b>המקור כפי שהוא נלמד אצלך</b><div>'+esc(s.summary)+'</div></div>';
+  if(s.analysis && s.analysis.length){
+    h+='<h3>ניתוח המקור</h3><div class="meta" style="margin-bottom:8px">הניתוח מורכב מהניתוח שבחומרים שלך עצמם: איך השיעורים פירקו את המקור, איזה כלל חולץ ממנו, ואיפה גבולותיו.</div>';
+    let lastPart='';
+    s.analysis.forEach(a=>{
+      if(a.part!==lastPart){h+='<h3 style="margin:12px 0 4px">'+esc(a.part)+'</h3>'; lastPart=a.part}
+      h+='<div class="card" onclick="location.hash=\'#/lesson/'+a.course+'/'+a.lesson+'/'+encodeURIComponent(lessonStatus(a.course,a.lesson))+'\'"><h3>'+esc(a.title)+'</h3><div>'+esc(a.text)+'</div><div class="meta">'+esc(courses[a.course]?courses[a.course].name:a.course)+' · שיעור '+a.lesson+' · '+esc(a.section)+'</div></div>';
+    });
+  }
   if(s.conceptKey)h+='<div class="chips"><button class="chip" onclick="location.hash=\'#/concept/'+encodeURIComponent(s.conceptKey)+'\'">פתח בגרף המושגים</button></div>';
   h+='<h3>מפנים אליו מהשיעורים</h3>'+s.mentions.map(m=>'<div class="card" onclick="location.hash=\'#/lesson/'+m.course+'/'+m.lesson+'/'+encodeURIComponent(lessonStatus(m.course,m.lesson))+'\'"><h3>'+esc(m.unit)+' <span class="badge">'+esc(m.type)+'</span></h3><div class="meta">'+esc(courses[m.course]?courses[m.course].name:m.course)+' · שיעור '+m.lesson+' · '+esc(m.section)+'</div></div>').join('');
   if(s.practiceRefs.length)h+='<h3>מפנים אליו מהתרגול</h3>'+s.practiceRefs.map(r=>'<div class="card" onclick="location.hash=\'#/practice/'+r.course+'/'+r.lesson+'\'"><h3>'+esc(r.kind)+' · '+esc(courses[r.course]?courses[r.course].name:r.course)+' שיעור '+r.lesson+'</h3><div class="meta">'+esc(r.label)+'</div></div>').join('');
   app.innerHTML=h; window.scrollTo(0,0);
+}
+
+
+function crumb(items){
+  return '<div class="crumb">'+items.map((it,i)=> i<items.length-1? '<a href="'+it.href+'">'+esc(it.label)+'</a>' : esc(it.label)).join(' ← ')+'</div>';
+}
+function linkTargets(){
+  const map=[];
+  SOURCES.forEach(s=>{ if(s.label && s.label.length>=4) map.push({label:s.label, href:'#/source/'+s.id}) });
+  GRAPH.concepts.forEach(c=>{ if(c.kind!=='מקור' && c.label && c.label.length>=4) map.push({label:c.label, href:'#/concept/'+encodeURIComponent(c.key)}) });
+  map.sort((a,b)=>b.label.length-a.label.length);
+  return map;
+}
+function autolink(el){
+  if(!el) return;
+  const targets=linkTargets(); let budget=28;
+  const walker=document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {acceptNode:n=>{
+    if(budget<=0) return NodeFilter.FILTER_REJECT;
+    const p=n.parentElement; if(!p || ['A','H2','H3','BUTTON'].includes(p.tagName)) return NodeFilter.FILTER_REJECT;
+    return n.nodeValue && n.nodeValue.trim().length>3 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+  }});
+  const nodes=[]; while(walker.nextNode()) nodes.push(walker.currentNode);
+  for(const node of nodes){
+    if(budget<=0) break;
+    let text=node.nodeValue, hit=null, idx=-1;
+    for(const t of targets){
+      const variants=[t.label, 'ה'+t.label, 'ו'+t.label, 'ב'+t.label, 'ל'+t.label, 'מ'+t.label];
+      for(const v of variants){ const i=text.indexOf(v); if(i>=0 && (idx<0 || i<idx)){ idx=i; hit={t, len:v.length}; } }
+      if(hit && idx===0) break;
+    }
+    if(!hit) continue;
+    const before=text.slice(0,idx), mid=text.slice(idx,idx+hit.len), after=text.slice(idx+hit.len);
+    const a=document.createElement('a'); a.href=hit.t.href; a.className='topiclink'; a.textContent=mid;
+    const frag=document.createDocumentFragment();
+    frag.appendChild(document.createTextNode(before)); frag.appendChild(a); frag.appendChild(document.createTextNode(after));
+    node.parentNode.replaceChild(frag, node);
+    targets.splice(targets.indexOf(hit.t),1);
+    budget--;
+  }
+}
+function lessonConcepts(course,num){
+  return GRAPH.concepts.filter(c=>c.mentions.some(m=>m.course===course&&m.lesson===num));
 }
 
 function route(){
